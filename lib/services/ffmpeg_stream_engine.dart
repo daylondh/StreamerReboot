@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../controllers/audio_sources_controller.dart';
@@ -201,6 +202,17 @@ class FfmpegStreamEngine extends ChangeNotifier
       );
       final process = await _processStarter(arguments);
       _process = process;
+      logMessage(
+        '[FFmpeg] Publisher started pid=${process.pid} '
+        'input=${frame.width}x${frame.height} format=$_pixelFormat',
+      );
+      unawaited(
+        process.exitCode.then((exitCode) {
+          if (identical(_process, process) && !_stopping) {
+            logMessage('[FFmpeg exit] Unexpected exit, code=$exitCode');
+          }
+        }),
+      );
       // Raw 1080p BGRA is roughly 249 MB/s at 30 fps. Feed it through the
       // process's native stdin pipe instead of routing it through loopback TCP.
       _videoSink = process.stdin;
@@ -292,6 +304,7 @@ class FfmpegStreamEngine extends ChangeNotifier
       return;
     }
     _stopping = true;
+    var processExited = false;
     _addEvent(RecordingLifecycleStage.stopping, session.shutdownText);
     try {
       final shutdownSlate = _shutdownSlate;
@@ -315,13 +328,13 @@ class FfmpegStreamEngine extends ChangeNotifier
       // and flushes encoder buffers plus the FLV/MP4 trailers. Its interactive
       // `q` command instead interrupts active muxer writes on some builds.
       await _closeInputFeeds();
-      int exitCode;
-      try {
-        exitCode = await process.exitCode.timeout(const Duration(seconds: 20));
-      } on TimeoutException {
-        process.kill();
-        throw StateError('FFmpeg did not stop within 20 seconds.');
-      }
+      final exitCode = await process.exitCode.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () =>
+            throw StateError('FFmpeg did not stop within 20 seconds.'),
+      );
+      processExited = true;
+      logMessage('[FFmpeg exit] Stop completed, code=$exitCode');
       if (exitCode != 0) {
         throw StateError(_ffmpegFailure('FFmpeg exited with code $exitCode.'));
       }
@@ -332,8 +345,11 @@ class FfmpegStreamEngine extends ChangeNotifier
       }
       _addEvent(RecordingLifecycleStage.stopped, 'Stream finalized');
     } finally {
-      await _tearDownMedia(killProcess: false);
-      _stopping = false;
+      try {
+        await _tearDownMedia(killProcess: !processExited);
+      } finally {
+        _stopping = false;
+      }
     }
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -79,10 +80,18 @@ class _StreamDashboardState extends State<StreamDashboard> {
   String? _permissionMessage;
   bool _requestingPermissions = false;
   bool _isQuitting = false;
+  late final AppLifecycleListener _exitListener;
+  Future<void>? _exitPreparation;
 
   @override
   void initState() {
     super.initState();
+    _exitListener = AppLifecycleListener(
+      onExitRequested: () async {
+        await _prepareToExit();
+        return AppExitResponse.exit;
+      },
+    );
     _titleController = TextEditingController(
       text: widget.controller.session.title,
     );
@@ -104,6 +113,7 @@ class _StreamDashboardState extends State<StreamDashboard> {
 
   @override
   void dispose() {
+    _exitListener.dispose();
     _titleController.dispose();
     _startupTextController.dispose();
     _shutdownTextController.dispose();
@@ -266,8 +276,16 @@ class _StreamDashboardState extends State<StreamDashboard> {
 
   Future<void> _quit() async {
     if (_isQuitting) return;
+    await _prepareToExit();
+    exit(0);
+  }
+
+  Future<void> _prepareToExit() => _exitPreparation ??= _cleanUpForExit();
+
+  Future<void> _cleanUpForExit() async {
     setState(() => _isQuitting = true);
 
+    logMessage('[Stream] Application exit requested');
     try {
       await widget.controller.shutdown();
     } catch (error) {
@@ -280,9 +298,6 @@ class _StreamDashboardState extends State<StreamDashboard> {
     }
 
     await widget.updateService?.launchInstallerOnExit();
-
-    await SystemNavigator.pop();
-    exit(0);
   }
 
   Future<void> _showSettings() async {

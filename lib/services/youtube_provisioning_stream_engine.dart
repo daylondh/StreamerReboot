@@ -8,13 +8,34 @@ class YouTubeProvisioningStreamEngine implements StreamEngine {
   YouTubeProvisioningStreamEngine({
     required this.localRecording,
     required this.youtube,
+    this.report,
   });
 
   final StreamEngine localRecording;
   final YouTubeLiveService youtube;
+  final StreamDiagnosticReport? report;
 
   @override
   Future<void> start(StreamSession session) async {
+    report?.start();
+    logMessage(
+      '[Stream] Starting capture=${session.captureResolution.name} '
+      'output=${session.outputResolution.name} fps=${session.frameRate.value} '
+      'bitrateKbps=${session.videoBitrate.kbps} '
+      'encoderPreference=${session.encoderPreference.name} '
+      'localRecording=${session.recordLocally}',
+    );
+    try {
+      await _startBroadcast(session);
+      logMessage('[Stream] Live');
+    } catch (error) {
+      logMessage('[Stream] Start failed: $error');
+      report?.finish('start failed');
+      rethrow;
+    }
+  }
+
+  Future<void> _startBroadcast(StreamSession session) async {
     if (!youtube.isConnected) {
       throw StateError('Connect a YouTube channel before going live.');
     }
@@ -65,6 +86,7 @@ class YouTubeProvisioningStreamEngine implements StreamEngine {
 
   @override
   Future<void> stop(StreamSession session) async {
+    logMessage('[Stream] Stop requested');
     Object? recordingError;
     try {
       await localRecording.stop(session);
@@ -79,6 +101,17 @@ class YouTubeProvisioningStreamEngine implements StreamEngine {
       youtubeError = error;
     }
 
+    if (recordingError != null) {
+      logMessage('[Stream] Publisher cleanup failed: $recordingError');
+    }
+    if (youtubeError != null) {
+      logMessage('[Stream] YouTube finalization failed: $youtubeError');
+    }
+    report?.finish(
+      recordingError == null && youtubeError == null
+          ? 'completed'
+          : 'stop failed',
+    );
     if (recordingError != null) throw recordingError;
     if (youtubeError != null) throw youtubeError;
   }

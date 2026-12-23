@@ -2,11 +2,26 @@ part of 'ffmpeg_stream_engine.dart';
 
 Future<Process> _startFfmpeg(List<String> arguments) async {
   for (final executable in _ffmpegCandidates) {
+    final Process process;
     try {
-      return await Process.start(executable, arguments);
+      process = await Process.start(executable, arguments);
     } on ProcessException {
       // Try the next common installation location.
+      continue;
     }
+    if (Platform.isWindows) {
+      try {
+        // Register before sending media so every active publisher is covered.
+        await const MethodChannel(
+          'church_streamer/ffmpeg',
+        ).invokeMethod<void>('trackProcess', process.pid);
+      } catch (_) {
+        process.kill(ProcessSignal.sigkill);
+        await process.exitCode.timeout(FfmpegStreamEngine._cleanupTimeout);
+        rethrow;
+      }
+    }
+    return process;
   }
   throw StateError('FFmpeg is not installed.');
 }

@@ -31,6 +31,16 @@ flutter run -d windows   # or macos / linux
 
 Run checks with `flutter analyze` and `flutter test`.
 
+## Post-stream diagnostics
+
+Each stream attempt writes a timestamped log to the application's
+`stream-reports` folder. On a packaged Windows install, paste
+`%APPDATA%\org.churchstreamer\streamer_reboot\stream-reports` into File Explorer.
+The log records the selected encoder, stream settings, FFmpeg progress,
+application memory and timing, and errors reported during startup or shutdown.
+The app writes it during the broadcast, so a report without a final status
+can still show the last recorded activity after an abrupt exit.
+
 ## Transfer a Windows release to another PC
 
 ### Build on GitHub from macOS

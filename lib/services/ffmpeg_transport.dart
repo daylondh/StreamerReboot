@@ -27,6 +27,7 @@ extension _FfmpegTransport on FfmpegStreamEngine {
     if (_stopping) return;
     _transportError ??= error;
     final message = _sanitizeDiagnostic('$channel transport: $error');
+    if (_transportDiagnostics.contains(message)) return;
     _transportDiagnostics.add(message);
     logMessage('[FFmpeg transport] $message');
     if (_transportDiagnostics.length > 10) {
@@ -35,10 +36,18 @@ extension _FfmpegTransport on FfmpegStreamEngine {
   }
 
   Future<void> _tearDownMedia({required bool killProcess}) async {
-    if (killProcess) _process?.kill();
+    final process = _process;
+    if (killProcess && process != null) process.kill(ProcessSignal.sigkill);
     await _closeInputFeeds();
     await _ignoreCleanup(_stderrSubscription?.cancel(), 'FFmpeg diagnostics');
     _stderrSubscription = null;
+    if (killProcess && process != null) {
+      // Keep the process reference on timeout so a new stream cannot overlap it.
+      final exitCode = await process.exitCode.timeout(
+        FfmpegStreamEngine._cleanupTimeout,
+      );
+      logMessage('[FFmpeg cleanup] Publisher exited, code=$exitCode');
+    }
     _process = null;
     _frameWidth = null;
     _frameHeight = null;

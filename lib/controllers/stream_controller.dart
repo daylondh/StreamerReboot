@@ -14,6 +14,7 @@ class StreamController extends ChangeNotifier {
   StreamSession _session;
   bool _isSwitchingCamera = false;
   Future<void>? _activeOperation;
+  bool _isShuttingDown = false;
   StreamSession get session => _session;
   bool get isSwitchingCamera => _isSwitchingCamera;
 
@@ -203,7 +204,11 @@ class StreamController extends ChangeNotifier {
   }
 
   Future<void> selectCamera(String cameraName) async {
-    if (_isSwitchingCamera || cameraName == _session.cameraName) return;
+    if (_isShuttingDown ||
+        _isSwitchingCamera ||
+        cameraName == _session.cameraName) {
+      return;
+    }
 
     if (!_session.isLive) {
       _session = _session.copyWith(cameraName: cameraName, clearError: true);
@@ -228,7 +233,7 @@ class StreamController extends ChangeNotifier {
   }
 
   Future<void> toggleLive() async {
-    if (_session.isBusy) return;
+    if (_isShuttingDown || _session.isBusy) return;
     final operation = _session.isLive ? _stop() : _start();
     _activeOperation = operation;
     try {
@@ -241,6 +246,7 @@ class StreamController extends ChangeNotifier {
   /// Waits for any in-flight setup, then tears down local and remote stream
   /// resources. Calling this when idle is safe.
   Future<void> shutdown() async {
+    _isShuttingDown = true;
     final operation = _activeOperation;
     if (operation != null) await operation;
     if (_session.status == StreamStatus.idle) {

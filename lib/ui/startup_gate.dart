@@ -43,15 +43,21 @@ class _StartupGateState extends State<_StartupGate> {
       audioSources: audioSources,
       ingestionUrl: () => youtube.target?.ingestionUrl,
     );
+    final packageInfo = await PackageInfo.fromPlatform();
+    final supportDirectory = await getApplicationSupportDirectory();
     final controller = StreamController(
       YouTubeProvisioningStreamEngine(
         localRecording: recordingEngine,
         youtube: youtube,
+        report: StreamDiagnosticReport(
+          Directory(
+            '${supportDirectory.path}${Platform.pathSeparator}stream-reports',
+          ),
+          appVersion: packageInfo.version,
+        ),
       ),
       settingsStore: SharedPreferencesStreamSettingsStore(),
     );
-    final packageInfo = await PackageInfo.fromPlatform();
-    final supportDirectory = await getApplicationSupportDirectory();
     final updateService = AppUpdateService(
       currentVersion: packageInfo.version,
       stateDirectory: Directory(
